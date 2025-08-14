@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Huesitos con tu perrita 🐶</title>
+<style>
+  :root{
+    --glass: rgba(255,255,255,.85);
+    --bg: radial-gradient(1200px 800px at 30% 20%, #dff7e6, #bfe3c3); /* fondo por defecto */
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  body{background:#eaf7ff;display:grid;place-items:center;padding:16px}
+  .game{
+    position:relative;width:min(900px,100%);aspect-ratio:16/9;border-radius:16px;overflow:hidden;
+    background: var(--bg) center/cover no-repeat;box-shadow:0 10px 30px rgba(0,0,0,.18)
+  }
+  .ui{position:absolute;inset:12px 12px auto 12px;display:flex;gap:8px;align-items:center;z-index:5;flex-wrap:wrap}
+  .pill{background:var(--glass);padding:8px 12px;border-radius:999px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  button{border:0;padding:10px 16px;border-radius:999px;background:#ff7f50;color:#fff;font-weight:800;cursor:pointer;box-shadow:0 6px 14px rgba(255,127,80,.35)}
+  button.secondary{background:#2b90ff;box-shadow:0 6px 14px rgba(43,144,255,.35)}
+  .field{position:absolute;inset:0}
+  .bone{position:absolute;width:clamp(36px,6vw,56px);aspect-ratio:1;cursor:pointer;background-repeat:no-repeat;background-size:contain;background-position:center;animation:pop .12s ease-out}
+  @keyframes pop{from{transform:scale(.8);opacity:.0}to{transform:scale(1);opacity:1}}
+  .timer{position:absolute;left:12px;right:12px;bottom:12px;height:10px;border-radius:999px;background:rgba(255,255,255,.6);overflow:hidden;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}
+  .fill{height:100%;width:100%;background:linear-gradient(90deg,#17c964,#ffcf00,#ff5c2a);transition:width .2s linear}
+  .overlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:.15s}
+  .overlay.show{opacity:1;pointer-events:auto}
+  .card{background:#fff;padding:22px;width:min(92%,520px);border-radius:16px;text-align:center;box-shadow:0 12px 28px rgba(0,0,0,.18)}
+  input[type=file]{display:none}
+  .file-label{border:0;padding:10px 16px;border-radius:999px;background:#6c5ce7;color:#fff;font-weight:800;cursor:pointer;box-shadow:0 6px 14px rgba(108,92,231,.35)}
+</style>
+</head>
+<body>
+<div class="game" id="game">
+  <div class="ui">
+    <div class="pill">Puntos: <span id="score">0</span></div>
+    <button class="secondary" id="soundBtn" aria-pressed="false">🔊 Sonido</button>
+    <button id="startBtn">▶️ Empezar</button>
+    <label class="file-label" for="bgFile">📷 Fondo</label>
+    <input id="bgFile" type="file" accept="image/*" />
+  </div>
+
+  <div class="field" id="field" role="application" aria-label="Campo de juego"></div>
+  <div class="timer"><div class="fill" id="timeFill"></div></div>
+
+  <div class="overlay show" id="intro">
+    <div class="card">
+      <h2>Huesitos con tu perrita 🐾</h2>
+      <p>Tenés 30 segundos. Tocá tantos huesitos como puedas.</p>
+      <button id="playIntro">¡Jugar!</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="gameOver">
+    <div class="card">
+      <h2>¡Tiempo!</h2>
+      <p>Puntaje: <strong><span id="finalScore">0</span></strong></p>
+      <button id="restartBtn">Jugar de nuevo</button>
+    </div>
+  </div>
+</div>
+
+<audio id="beep" preload="auto">
+  <!-- Beep cortito embebido -->
+  <source src="data:audio/wav;base64,UklGRmQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAACABAAZGF0YQAAAAAA//8AAP//AAD//wAA//8AAP//AAD//wAA" type="audio/wav">
+</audio>
+
+<script>
+(function(){
+  const game = document.getElementById('game');
+  const field = document.getElementById('field');
+  const scoreEl = document.getElementById('score');
+  const startBtn = document.getElementById('startBtn');
+  const playIntro = document.getElementById('playIntro');
+  const restartBtn = document.getElementById('restartBtn');
+  const intro = document.getElementById('intro');
+  const over = document.getElementById('gameOver');
+  const finalScore = document.getElementById('finalScore');
+  const timeFill = document.getElementById('timeFill');
+  const soundBtn = document.getElementById('soundBtn');
+  const beep = document.getElementById('beep');
+  const bgFile = document.getElementById('bgFile');
+
+  let playing = false, score = 0, timeLeft = 30;
+  let spawnTimer = null, tickTimer = null, soundOn = false;
+
+  // Cargar foto local como fondo (sirve en iPhone)
+  bgFile.addEventListener('change', (e)=>{
+    const file = e.target.files && e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev)=>{
+      const url = ev.target.result; // data URL
+      game.style.background = `#bfe3c3 url('${url}') center/cover no-repeat`;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  const boneSVG = encodeURIComponent(`
+    <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>
+      <defs><filter id='s'><feDropShadow dx='0' dy='2' stdDeviation='2' flood-color='#000' flood-opacity='.25'/></filter></defs>
+      <path d='M20 40c-6-6-6-16 0-22s16-6 22 0l4 4h8l4-4c6-6 16-6 22 0s6 16 0 22l-4 4 4 4c6 6 6 16 0 22s-16 6-22 0l-4-4h-8l-4 4c-6 6-16 6-22 0s-6-16 0-22l4-4-4-4z'
+        fill='#fff7d1' stroke='#d8b95a' stroke-width='3' filter='url(#s)'/></svg>`);
+  const boneURL = "url(\"data:image/svg+xml," + boneSVG + "\")";
+
+  function rand(min, max){ return Math.random() * (max - min) + min; }
+
+  function spawnBone(){
+    if(!playing) return;
+    const b = document.createElement('div');
+    b.className = 'bone';
+    b.style.backgroundImage = boneURL;
+
+    const rect = field.getBoundingClientRect();
+    const size = Math.max(36, Math.min(56, rect.width * 0.06));
+    const pad = size * 1.2;
+    const x = rand(pad, rect.width - pad);
+    const y = rand(pad + 40, rect.height - pad - 20);
+    b.style.left = x + 'px';
+    b.style.top = y + 'px';
+    b.style.transform = 'rotate(' + rand(-20,20) + 'deg)';
+
+    const lifetime = rand(1200, 2200);
+    const killer = setTimeout(()=>b.remove(), lifetime);
+
+    function collect(){
+      clearTimeout(killer);
+      score += 1;
+      scoreEl.textContent = score;
+      b.style.transition = 'transform .12s ease, opacity .12s ease';
+      b.style.transform += ' scale(1.2)';
+      b.style.opacity = '0';
+      setTimeout(()=>b.remove(), 120);
+      if(soundOn){ try{ beep.currentTime = 0; beep.play(); }catch(e){} }
+    }
+    b.addEventListener('click', collect, {passive:true});
+    b.addEventListener('touchstart', collect, {passive:true});
+
+    field.appendChild(b);
+  }
+
+  function startGame(){
+    if(playing) return;
+    intro.classList.remove('show');
+    over.classList.remove('show');
+    playing = true;
+    score = 0;
+    scoreEl.textContent = '0';
+    timeLeft = 30;
+    timeFill.style.width = '100%';
+    spawnTimer = setInterval(spawnBone, 450);
+    tickTimer = setInterval(()=>{
+      timeLeft -= 0.2;
+      timeFill.style.width = Math.max(0, (timeLeft/30)*100) + '%';
+      if(timeLeft <= 0) endGame();
+    }, 200);
+  }
+
+  function endGame(){
+    playing = false;
+    clearInterval(spawnTimer);
+    clearInterval(tickTimer);
+    finalScore.textContent = score;
+    over.classList.add('show');
+    document.querySelectorAll('.bone').forEach(el=>el.remove());
+  }
+
+  startBtn.addEventListener('click', startGame);
+  playIntro.addEventListener('click', startGame);
+  restartBtn.addEventListener('click', startGame);
+  soundBtn.addEventListener('click', ()=>{
+    soundOn = !soundOn;
+    soundBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+    soundBtn.textContent = soundOn ? '🔈 Silenciar' : '🔊 Sonido';
+  });
+})();
+</script>
+</body>
+</html>
+
